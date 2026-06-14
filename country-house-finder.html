@@ -1,0 +1,1702 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HOUSE HUNTER HERO</title>
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script src="https://unpkg.com/@turf/turf@6.5.0/turf.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      display: flex; height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #0f1117; color: #e5e7eb;
+    }
+    #sidebar {
+      width: 272px; min-width: 272px; height: 100%;
+      background: #161820; border-right: 1px solid #2a2d3a;
+      display: flex; flex-direction: column; overflow: visible;
+      position: relative; z-index: 1;
+    }
+    .sb-header { padding: 14px 16px 12px; border-bottom: 1px solid #2a2d3a; }
+    .sb-header h1 { font-size: 13px; font-weight: 700; color: #f9fafb; letter-spacing: 0.02em; }
+    .sb-header p  { font-size: 11px; color: #6b7280; margin-top: 2px; }
+    .sb-section   { padding: 14px 16px; border-bottom: 1px solid #2a2d3a; }
+    .sb-label {
+      font-size: 11px; font-weight: 600; color: #9ca3af;
+      text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 8px;
+    }
+    .status { font-size: 11px; padding: 3px 8px; border-radius: 10px; display: inline-block; }
+    .status.ok   { background: #14532d; color: #4ade80; }
+    .status.wait { background: #422006; color: #fb923c; }
+    .status.err  { background: #450a0a; color: #f87171; }
+    /* ── Axis list — 2-column compact grid ─────────────────────────────── */
+    #axis-list { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; }
+    .axis-item {
+      display: flex; align-items: center; gap: 6px;
+      padding: 5px 7px; border-radius: 6px; cursor: pointer;
+      font-size: 11px; color: #d1d5db; min-width: 0;
+      border: 1px solid transparent; transition: background 0.1s;
+    }
+    .axis-item span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .axis-item:hover, .axis-item.hovered { background: #1e2130; }
+    .axis-item.selected { background: #1e2130; border-color: #374151; color: #f9fafb; font-weight: 600; }
+    .axis-item.selected .axis-deselect { display: flex; }
+    .axis-deselect {
+      display: none; margin-left: auto; width: 14px; height: 14px; border-radius: 50%;
+      align-items: center; justify-content: center; flex-shrink: 0;
+      font-size: 10px; color: #6b7280; background: #374151; line-height: 1;
+    }
+    .axis-deselect:hover { background: #4b5563; color: #f9fafb; }
+    .axis-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+    /* ── All-routes radio toggle ─────────────────────────────────────── */
+    .axis-mode-row {
+      display: flex; gap: 12px; margin-bottom: 7px; font-size: 11px; color: #6b7280;
+    }
+    .axis-mode-row label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+    .axis-mode-row input[type=radio] { accent-color: #4ade80; cursor: pointer; }
+    .time-header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+    .time-value  { font-size: 15px; font-weight: 700; color: #4ade80; }
+    #travel-slider { width: 100%; height: 4px; accent-color: #4ade80; cursor: pointer; }
+    .time-labels { display: flex; justify-content: space-between; font-size: 10px; color: #4b5563; margin-top: 5px; }
+    .legend { margin-top: 10px; }
+    .legend-bar {
+      height: 10px; border-radius: 5px;
+      background: linear-gradient(to right, #15803d, #84cc16, #eab308, #f97316, #dc2626);
+    }
+    .legend-labels { display: flex; justify-content: space-between; font-size: 10px; color: #4b5563; margin-top: 3px; }
+    #station-info { padding: 10px 16px 8px; border-bottom: 1px solid #2a2d3a; display: none; }
+    .station-header { display: flex; align-items: center; gap: 6px; }
+    .station-name { font-size: 13px; font-weight: 600; color: #f9fafb; flex: 1; }
+    .station-close {
+      width: 20px; height: 20px; border-radius: 50%; display: flex;
+      align-items: center; justify-content: center; cursor: pointer;
+      font-size: 11px; color: #6b7280; background: #2a2d3a; flex-shrink: 0;
+    }
+    .station-close:hover { background: #374151; color: #f9fafb; }
+    .station-meta { font-size: 11px; color: #6b7280; margin-top: 3px; }
+    #commune-panel { flex: 1; overflow-y: auto; padding: 14px 16px; }
+    .commune-name { font-size: 15px; font-weight: 700; color: #f9fafb; line-height: 1.3; }
+    .commune-dept { font-size: 12px; color: #6b7280; margin-top: 2px; }
+    .commune-rows { margin-top: 10px; display: flex; flex-direction: column; gap: 4px; }
+    .commune-row  { display: flex; justify-content: space-between; font-size: 12px; }
+    .commune-row span:first-child { color: #6b7280; }
+    .commune-row span:last-child  { color: #d1d5db; font-family: monospace; }
+    .placeholder-cards { margin-top: 12px; display: flex; flex-direction: column; gap: 5px; }
+    .ph-card {
+      background: #1e2130; border-radius: 6px; padding: 7px 10px;
+      display: flex; justify-content: space-between; font-size: 11px;
+    }
+    .ph-card span:first-child { color: #6b7280; }
+    .ph-card span:last-child  { color: #854d0e; }
+    .empty-state { text-align: center; padding-top: 32px; color: #4b5563; }
+    .empty-state .icon { font-size: 32px; margin-bottom: 10px; }
+    .empty-state p { font-size: 12px; line-height: 1.6; }
+    .sb-footer { padding: 8px 16px; border-top: 1px solid #2a2d3a; font-size: 10px; color: #374151; }
+    #map { flex: 1; height: 100%; position: relative; }
+    /* ── Terrain hillshade toggle button ────────────────────────────────── */
+    #terrain-toggle-btn {
+      position: absolute; bottom: 36px; right: 10px; z-index: 1;
+      background: #161820; border: 1px solid #374151; border-radius: 6px;
+      color: #9ca3af; font-size: 11px; cursor: pointer; padding: 5px 9px;
+      transition: background 0.1s, border-color 0.1s, color 0.1s; line-height: 1.4;
+      pointer-events: all;
+    }
+    #terrain-toggle-btn:hover  { background: #1e2130; border-color: #4b5563; }
+    #terrain-toggle-btn.active { border-color: #84cc16; color: #84cc16; }
+    /* ── DVF section ─────────────────────────────────────────────────────── */
+    .dvf-section { margin-top: 10px; border-top: 1px solid #2a2d3a; padding-top: 10px; }
+    #dvf-explore-btn {
+      margin-top: 8px; width: 100%; padding: 6px 10px;
+      background: #1e2130; border: 1px solid #374151; border-radius: 6px;
+      color: #d1d5db; font-size: 12px; cursor: pointer; text-align: left;
+      transition: background 0.1s;
+    }
+    #dvf-explore-btn:hover { background: #252a3a; border-color: #4b5563; }
+    #dvf-explore-btn.active { border-color: #4ade80; color: #4ade80; }
+    /* ── Info tip bubbles ────────────────────────────────────────────────── */
+    .tip {
+      display: inline-block; width: 13px; height: 13px; line-height: 13px;
+      border-radius: 50%; background: #2a2d3a; color: #4b5563;
+      font-size: 9px; font-style: normal; font-weight: 700; text-align: center;
+      cursor: help; margin-left: 4px; vertical-align: middle; position: relative;
+      flex-shrink: 0;
+    }
+    .tip:hover { color: #9ca3af; }
+    #tip-bubble {
+      position: fixed; z-index: 9999; pointer-events: none;
+      background: #1e2130; border: 1px solid #374151; border-radius: 6px;
+      padding: 7px 10px; font-size: 11px; color: #d1d5db; line-height: 1.6;
+      width: 210px; white-space: normal; box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+      text-transform: none; letter-spacing: 0; font-weight: 400;
+      opacity: 0; transition: opacity 0.12s;
+    }
+    /* ── Risk / Environment section ──────────────────────────────────────── */
+    #risk-section { margin-top: 10px; border-top: 1px solid #2a2d3a; padding-top: 8px; }
+    /* ── Travel summary (below slider, shown when commune is selected) ────── */
+    #travel-summary { display:none; margin-top: 8px; padding-top: 8px; border-top: 1px solid #1e2130; }
+    /* MapLibre popup for DVF transaction details */
+    .dvf-popup .maplibregl-popup-content {
+      background: #1e2130; border: 1px solid #374151; border-radius: 8px;
+      padding: 10px 12px; font-size: 12px; color: #d1d5db; min-width: 160px;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.5);
+    }
+    .dvf-popup .maplibregl-popup-tip { border-top-color: #374151 !important; }
+    .dvf-popup .maplibregl-popup-close-button { color: #6b7280; font-size: 16px; padding: 4px 8px; }
+    .dvf-pop-price { font-size: 15px; font-weight: 700; color: #f9fafb; margin-bottom: 6px; }
+    .dvf-pop-ppm2  { font-size: 12px; color: #4ade80; margin-bottom: 6px; }
+    .dvf-pop-row   { display: flex; justify-content: space-between; gap: 12px; margin-top: 3px; }
+    .dvf-pop-row span:first-child { color: #6b7280; }
+    .dvf-pop-row span:last-child  { color: #d1d5db; font-family: monospace; }
+  </style>
+</head>
+<body>
+
+<!-- ═══════════════ FILE:// WARNING ═══════════════ -->
+<div id="file-warning" style="display:none; position:fixed; inset:0; background:#0f1117; z-index:9999; align-items:center; justify-content:center; padding:24px;">
+  <div style="max-width:520px; background:#1e2130; border:1px solid #374151; border-radius:12px; padding:28px 32px;">
+    <div style="font-size:22px; margin-bottom:12px;">⚠️ One small setup step</div>
+    <p style="font-size:14px; color:#d1d5db; line-height:1.7; margin-bottom:20px;">
+      You opened this file directly (<code style="color:#4ade80">file://</code>). Browsers block API calls from <code style="color:#4ade80">file://</code>. Serve it via a local web server instead.
+    </p>
+    <div style="background:#0f1117; border-radius:8px; padding:16px 18px; margin-bottom:20px;">
+      <p style="font-size:11px; color:#6b7280; margin-bottom:6px; text-transform:uppercase; letter-spacing:0.06em;">Step 1 — Open Terminal</p>
+      <p style="font-size:12px; color:#9ca3af; margin-bottom:14px;">Press <kbd style="background:#374151; border-radius:4px; padding:2px 6px; font-size:11px;">⌘ Space</kbd>, type <strong>Terminal</strong>, press Enter.</p>
+      <p style="font-size:11px; color:#6b7280; margin-bottom:6px; text-transform:uppercase; letter-spacing:0.06em;">Step 2 — Navigate to this file's folder</p>
+      <div style="background:#161820; border-radius:6px; padding:10px 14px; margin-bottom:14px; font-family:monospace; font-size:13px; color:#4ade80; word-break:break-all;" id="cd-command"></div>
+      <p style="font-size:11px; color:#6b7280; margin-bottom:6px; text-transform:uppercase; letter-spacing:0.06em;">Step 3 — Start server</p>
+      <div style="background:#161820; border-radius:6px; padding:10px 14px; margin-bottom:14px; font-family:monospace; font-size:13px; color:#4ade80;">npx serve .</div>
+      <p style="font-size:11px; color:#6b7280; margin-bottom:6px; text-transform:uppercase; letter-spacing:0.06em;">Step 4 — Open in browser</p>
+      <div style="background:#161820; border-radius:6px; padding:10px 14px; font-family:monospace; font-size:13px; color:#4ade80;">http://localhost:3000/country-house-finder.html</div>
+    </div>
+    <p style="font-size:12px; color:#6b7280; line-height:1.6;">Keep Terminal open. To stop: <kbd style="background:#374151; border-radius:4px; padding:2px 6px; font-size:11px;">Ctrl C</kbd>.</p>
+  </div>
+</div>
+
+<!-- ═══════════════ SIDEBAR ═══════════════ -->
+<div id="sidebar">
+  <div class="sb-header">
+    <h1>HOUSE HUNTER HERO</h1>
+    <p>TGV reachability from Paris 12th</p>
+  </div>
+
+  <div class="sb-section">
+    <div class="sb-label">Map data <i class="tip" data-tip="Each coloured shape is a French commune (village, town, or city). The colour shows estimated total travel time from your home in Paris — green is close, red is far.">i</i></div>
+    <span id="communes-status" class="status wait">Loading communes…</span>
+  </div>
+
+  <div class="sb-section">
+    <div class="sb-label">Train axes <i class="tip" data-tip="Nine high-speed lines from Paris. Click a line to paint the map with reachable communes. Then click a station along it to zoom in and explore specific areas.">i</i></div>
+    <div class="axis-mode-row">
+      <label><input type="radio" name="axisMode" value="single" checked onchange="setAxisMode('single')"> Single line</label>
+      <label><input type="radio" name="axisMode" value="all" onchange="setAxisMode('all')"> All routes</label>
+    </div>
+    <div id="axis-list"></div>
+  </div>
+
+  <div class="sb-section" id="filter-section" style="display:none">
+    <div class="time-header">
+      <div>
+        <div class="sb-label" style="margin:0">Max travel time <i class="tip" data-tip="Drag to set your commute limit. Communes beyond that total door-to-door time (home → train → drive) fade out instantly. Start wide, then tighten until only the realistic options remain.">i</i></div>
+        <div style="font-size:10px;color:#4b5563;margin-top:1px">Paris 12th → house</div>
+      </div>
+      <div class="time-value" id="travel-display">3h</div>
+    </div>
+    <input id="travel-slider" type="range" min="90" max="240" step="5" value="180"
+           oninput="updateTravelFilter(this.value)" />
+    <div class="time-labels">
+      <span>1h30</span><span>2h</span><span>2h30</span><span>3h</span><span>4h</span>
+    </div>
+    <div class="legend">
+      <div class="legend-bar"></div>
+      <div class="legend-labels">
+        <span>≤1h30</span><span>2h</span><span>2h30</span><span>3h</span><span>4h+</span>
+      </div>
+    </div>
+    <!-- Travel summary — visible only when a commune is selected -->
+    <div id="travel-summary">
+      <div class="commune-rows" style="margin-top:0">
+        <div class="commune-row">
+          <span>🚆 Door-to-door from Paris 12 <i class="tip" data-tip="Estimated total journey from home in Paris 12th to this commune: metro to the departure station + high-speed train + driving from the arrival station. This is what the map colour represents.">i</i></span>
+          <span id="c-travel" style="font-family:monospace">—</span>
+        </div>
+        <div class="commune-row">
+          <span>🚗 Drive from station <i class="tip" data-tip="Driving time from the train station to this commune's centre. Shows a straight-line estimate first, then refines to a real road route after a moment.">i</i></span>
+          <span id="c-drive" style="font-family:monospace">—</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="station-info">
+    <div style="font-size:10px;color:#4b5563;text-transform:uppercase;letter-spacing:0.06em;font-weight:600;margin-bottom:3px">📍 Station</div>
+    <div class="station-header">
+      <div class="station-name" id="st-name"></div>
+      <div class="station-close" title="Back to axis view" onclick="deselectStation()">✕</div>
+    </div>
+    <div class="station-meta" id="st-meta"></div>
+  </div>
+
+  <div id="commune-panel">
+    <div class="empty-state" id="empty-state">
+      <div class="icon">🚆</div>
+      <p id="empty-hint">Click a train axis,<br>then pick a station.</p>
+    </div>
+    <div id="commune-card" style="display:none">
+      <div class="commune-name" id="c-name"></div>
+      <div class="commune-dept" id="c-dept"></div>
+      <div class="commune-rows">
+        <div class="commune-row"><span>Postal code</span><span id="c-code" style="font-family:monospace">—</span></div>
+        <div class="commune-row"><span>Département</span><span id="c-dep-num"></span></div>
+      </div>
+      <!-- Environment section (terrain + flood + clay + sunshine) -->
+      <div id="risk-section" style="display:none">
+        <div class="sb-label" style="margin-bottom:4px">Environment</div>
+        <div class="commune-rows" style="margin-top:0">
+          <div class="commune-row">
+            <span>⛰️ Terrain <i class="tip" data-tip="How hilly the area is around this commune, based on 25 elevation measurements across a 2 km radius. Flat is easy to build and garden; rolling or hilly means views but also slopes.">i</i></span>
+            <span id="c-terrain" style="color:#6b7280">—</span>
+          </div>
+          <div class="commune-row">
+            <span>🌊 Flood risk <i class="tip" data-tip="Whether this commune contains an officially designated flood zone. Many riverside and low-lying areas in France are formally mapped as at risk. Worth verifying before signing anything.">i</i></span>
+            <span id="risk-flood" style="color:#6b7280">—</span>
+          </div>
+          <div class="commune-row">
+            <span>🧱 Clay soil <i class="tip" data-tip="How prone the soil is to swelling and cracking with moisture changes. High clay content can crack walls and foundations over dry summers — a widespread and expensive problem in parts of France.">i</i></span>
+            <span id="risk-argile" style="color:#6b7280">—</span>
+          </div>
+          <div class="commune-row">
+            <span>☀️ Sunshine <i class="tip" data-tip="Average annual sunshine hours based on 3 years of data. The Mediterranean south typically gets 2,500+ hours; Brittany and the north around 1,600. A big factor for lifestyle and energy bills.">i</i></span>
+            <span id="risk-sunshine" style="color:#6b7280">—</span>
+          </div>
+        </div>
+      </div>
+      <!-- Economics section (taxe foncière + DVF) -->
+      <div class="dvf-section" id="dvf-section" style="display:none">
+        <div class="sb-label" style="margin-bottom:5px">Economics</div>
+        <div class="commune-rows" style="margin-top:0;margin-bottom:8px">
+          <div class="commune-row">
+            <span>🏛️ Taxe foncière <i class="tip" data-tip="Annual property tax rate, as a % of the property's notional rental value. Set locally — it varies enormously across France, from under 20% to over 80%. This is a recurring cost every year you own the property.">i</i></span>
+            <span id="econ-tfb" style="font-family:monospace; color:#4b5563">—</span>
+          </div>
+        </div>
+        <div style="font-size:10px;color:#4b5563;text-transform:uppercase;letter-spacing:0.05em;font-weight:600;margin-bottom:4px">Recent transactions</div>
+        <div id="dvf-status" style="font-size:11px; color:#4b5563">Loading…</div>
+        <div id="dvf-rows" style="display:none">
+          <div class="commune-rows" style="margin-top:0">
+            <div class="commune-row">
+              <span>Median price/m²</span>
+              <span id="c-dvf-median" style="font-family:monospace">—</span>
+            </div>
+            <div class="commune-row">
+              <span>Sales found</span>
+              <span id="c-dvf-count" style="font-family:monospace">—</span>
+            </div>
+            <div class="commune-row">
+              <span>Price trend <i class="tip" data-tip="Whether house prices have been moving up or down here. Compares the median price in the earliest year to the most recent year. Orange = sellers' market (rising); green = buyer's opportunity (falling).">i</i></span>
+              <span id="c-dvf-trend" style="font-family:monospace">—</span>
+            </div>
+          </div>
+          <button id="dvf-explore-btn" onclick="toggleDvfMode()">Explore on map →</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sb-footer">v1.1 &middot; June 2026 &middot; Environment + Economics</div>
+</div>
+
+<!-- ═══════════════ MAP ═══════════════ -->
+<div id="map">
+  <button id="terrain-toggle-btn" onclick="toggleTerrain()" title="Toggle IGN hillshade overlay">⛰️ Hillshade</button>
+</div>
+
+<script>
+// ── file:// detection ─────────────────────────────────────────────────────────
+if (location.protocol === 'file:') {
+  document.getElementById('file-warning').style.display = 'flex'
+  const folder = location.pathname.substring(0, location.pathname.lastIndexOf('/'))
+  document.getElementById('cd-command').textContent = `cd "${decodeURIComponent(folder)}"`
+}
+
+// ── Constants ─────────────────────────────────────────────────────────────────
+const COMMUNES_URL    = 'https://raw.githubusercontent.com/gregoiredavid/france-geojson/master/communes-version-simplifiee.geojson'
+const DRIVE_SPEED_KMH = 60
+const ROAD_FACTOR     = 1.35
+
+// Paris departure stations + home→station time (from Paris 12th arrondissement)
+const MONTPARNASSE = [2.3210, 48.8406]   // 25 min from 12th via Métro 6
+const GARE_DE_LYON = [2.3735, 48.8448]   // 10 min — practically in the 12th
+const GARE_DE_LEST = [2.3588, 48.8768]   // 20 min via Métro 5 (Bastille → Gare de l'Est)
+const SAINT_LAZARE  = [2.3243, 48.8757]  // 25 min via Métro 1 then 13/14
+const BERCY        = [2.3838, 48.8394]   //  5 min — in the 12th, walk or Métro 14
+const AUSTERLITZ   = [2.3650, 48.8425]   //  8 min — RER C or Métro 5 one stop
+const GARE_DU_NORD = [2.3553, 48.8809]   // 20 min via Métro 5 (Bastille → Gare du Nord)
+
+// Color ramp — total door-to-door time in minutes (shared by all views)
+const makeColorRamp = (prop) => [
+  'interpolate', ['linear'], ['coalesce', ['get', prop], 999],
+   90, '#15803d',
+  120, '#84cc16',
+  150, '#eab308',
+  180, '#f97316',
+  240, '#dc2626',
+]
+
+// ── Train axes ────────────────────────────────────────────────────────────────
+// homeMin = travel time from Paris 12th to the departure station
+const AXES = [
+  // ── Montparnasse axes (25 min from 12th) ──────────────────────────────────
+  {
+    id: 'paris-bordeaux', name: 'Paris → Bordeaux',
+    color: '#3b82f6', homeMin: 25,
+    route: [
+      [MONTPARNASSE,[0.6869,47.3941],[0.5488,46.8175],[0.3382,46.5817],[0.1996,46.0245],[0.1285,45.6497],[-0.5567,44.8378]],
+      [[0.3382,46.5817],[-0.4617,46.3231],[-1.1308,46.1603]],
+      [[0.1285,45.6497],[-0.6325,45.7456]],
+      [[0.1285,45.6497],[0.7208,45.1837]],
+    ],
+    stations: [
+      { name:'Tours',         lon: 0.6869, lat:47.3941, tgvMin: 70 },
+      { name:'Châtellerault', lon: 0.5488, lat:46.8175, tgvMin: 80 },
+      { name:'Poitiers',      lon: 0.3382, lat:46.5817, tgvMin: 85 },
+      { name:'Ruffec',        lon: 0.1996, lat:46.0245, tgvMin: 95 },
+      { name:'Angoulême',     lon: 0.1285, lat:45.6497, tgvMin:100 },
+      { name:'Niort',         lon:-0.4617, lat:46.3231, tgvMin:105 },
+      { name:'La Rochelle',   lon:-1.1308, lat:46.1603, tgvMin:130 },
+      { name:'Saintes',       lon:-0.6325, lat:45.7456, tgvMin:145 },
+      { name:'Bordeaux',      lon:-0.5567, lat:44.8378, tgvMin:125 },
+      { name:'Périgueux',     lon: 0.7208, lat:45.1837, tgvMin:185 },
+    ],
+  },
+  {
+    id: 'paris-rennes', name: 'Paris → Rennes',
+    color: '#a855f7', homeMin: 25,
+    route: [
+      [MONTPARNASSE,[0.1996,47.9961],[-0.7719,47.9964],[-1.6743,48.1039],[-2.7654,48.5140],[-4.4817,48.3887]],
+      [[-1.6743,48.1039],[-2.7603,47.6581]],
+      [[-2.7654,48.5140],[-4.0986,47.9956]],
+    ],
+    stations: [
+      { name:'Le Mans',   lon: 0.1996, lat:47.9961, tgvMin: 55 },
+      { name:'Laval',     lon:-0.7719, lat:47.9964, tgvMin: 75 },
+      { name:'Rennes',    lon:-1.6743, lat:48.1039, tgvMin: 90 },
+      { name:'Vannes',    lon:-2.7603, lat:47.6581, tgvMin:130 },
+      { name:'St-Brieuc', lon:-2.7654, lat:48.5140, tgvMin:130 },
+      { name:'Brest',     lon:-4.4817, lat:48.3887, tgvMin:195 },
+      { name:'Quimper',   lon:-4.0986, lat:47.9956, tgvMin:200 },
+    ],
+  },
+  {
+    id: 'paris-nantes', name: 'Paris → Nantes',
+    color: '#f59e0b', homeMin: 25,
+    route: [
+      [MONTPARNASSE,[0.1996,47.9961],[-0.5492,47.4784],[-1.5534,47.2184]],
+      [[-1.5534,47.2184],[-2.2052,47.2720],[-2.3917,47.2882]],
+    ],
+    stations: [
+      { name:'Le Mans',    lon: 0.1996, lat:47.9961, tgvMin: 55 },
+      { name:'Angers',     lon:-0.5492, lat:47.4784, tgvMin: 95 },
+      { name:'Nantes',     lon:-1.5534, lat:47.2184, tgvMin:120 },
+      { name:'St-Nazaire', lon:-2.2052, lat:47.2720, tgvMin:145 },
+      { name:'La Baule',   lon:-2.3917, lat:47.2882, tgvMin:155 },
+    ],
+  },
+  // ── Gare de Lyon (10 min from 12th) ───────────────────────────────────────
+  {
+    id: 'paris-lyon', name: 'Paris → Lyon',
+    color: '#10b981', homeMin: 10,
+    route: [
+      [GARE_DE_LYON,[2.90,48.20],[3.60,47.50],[4.40,46.80],[4.82,46.30],[4.86,45.76],[5.010,44.935],[4.77,43.92],[5.315,43.456],[5.38,43.30]],
+      [[4.86,45.76],[5.28,45.56],[5.72,45.19]],           // → Grenoble
+      [[3.70,47.40],[5.03,47.32]],                         // → Dijon spur
+    ],
+    stations: [
+      { name:'Le Creusot TGV',      lon: 4.400, lat:46.800, tgvMin: 85 },
+      { name:'Dijon',               lon: 5.031, lat:47.324, tgvMin:100 },
+      { name:'Mâcon-Loché TGV',     lon: 4.820, lat:46.303, tgvMin:105 },
+      { name:'Lyon Part-Dieu',      lon: 4.859, lat:45.761, tgvMin:120 },
+      { name:'Grenoble',            lon: 5.718, lat:45.191, tgvMin:165 },
+      { name:'Valence TGV',         lon: 5.010, lat:44.935, tgvMin:155 },
+      { name:'Avignon TGV',         lon: 4.770, lat:43.922, tgvMin:165 },
+      { name:'Aix-en-Provence TGV', lon: 5.315, lat:43.456, tgvMin:175 },
+      { name:'Marseille',           lon: 5.380, lat:43.303, tgvMin:190 },
+    ],
+  },
+  // ── Gare de l'Est (20 min from 12th) ──────────────────────────────────────
+  {
+    id: 'paris-est', name: 'Paris → Strasbourg',
+    color: '#f43f5e', homeMin: 20,
+    route: [
+      [GARE_DE_LEST,[3.00,49.00],[4.03,49.26],[5.17,48.77],[6.09,48.96],[7.75,48.57]],
+      [[6.09,48.96],[6.18,48.69]],   // → Nancy
+      [[6.09,48.96],[6.18,49.11]],   // → Metz
+    ],
+    stations: [
+      { name:'Reims',      lon: 4.032, lat:49.258, tgvMin: 50 },
+      { name:'Bar-le-Duc', lon: 5.161, lat:48.773, tgvMin: 80 },
+      { name:'Metz',       lon: 6.176, lat:49.108, tgvMin: 85 },
+      { name:'Nancy',      lon: 6.177, lat:48.689, tgvMin: 90 },
+      { name:'Strasbourg', lon: 7.752, lat:48.573, tgvMin:110 },
+    ],
+  },
+  // ── Gare Saint-Lazare (25 min from 12th) ──────────────────────────────────
+  {
+    id: 'paris-normandie', name: 'Paris → Normandie',
+    color: '#06b6d4', homeMin: 25,
+    route: [
+      [SAINT_LAZARE,[1.099,49.443],[0.226,49.147],[-0.363,49.184],[-0.707,49.277],[-1.636,49.638]],
+      [[1.099,49.443],[0.108,49.493]],   // → Le Havre
+    ],
+    stations: [
+      { name:'Rouen',     lon: 1.099, lat:49.443, tgvMin: 70 },
+      { name:'Le Havre',  lon: 0.108, lat:49.493, tgvMin:125 },
+      { name:'Lisieux',   lon: 0.226, lat:49.147, tgvMin:120 },
+      { name:'Caen',      lon:-0.363, lat:49.184, tgvMin:115 },
+      { name:'Bayeux',    lon:-0.707, lat:49.277, tgvMin:135 },
+      { name:'Cherbourg', lon:-1.636, lat:49.638, tgvMin:190 },
+    ],
+  },
+  // ── Gare de Bercy (5 min from 12th) ───────────────────────────────────────
+  {
+    id: 'paris-bercy', name: 'Paris → Clermont-Ferrand',
+    color: '#e879f9', homeMin: 5,
+    route: [
+      // Route threads through station coords: SE from Paris, sweep to Nevers then south
+      [BERCY,[2.73,47.99],[2.90,47.50],[3.157,46.989],[3.332,46.564],[3.428,46.123],[3.113,45.894],[3.082,45.777]],
+    ],
+    stations: [
+      { name:'Nevers',           lon: 3.157, lat:46.989, tgvMin:125 },
+      { name:'Moulins',          lon: 3.332, lat:46.564, tgvMin:150 },
+      { name:'Vichy',            lon: 3.428, lat:46.123, tgvMin:185 },
+      { name:'Riom',             lon: 3.113, lat:45.894, tgvMin:195 },
+      { name:'Clermont-Ferrand', lon: 3.082, lat:45.777, tgvMin:200 },
+    ],
+  },
+  // ── Gare d'Austerlitz (8 min from 12th) ──────────────────────────────────
+  {
+    id: 'paris-austerlitz', name: 'Paris → Limoges / Brive',
+    color: '#fb923c', homeMin: 8,
+    route: [
+      // Main: south through Orléans → Vierzon → Châteauroux → Limoges → Brive
+      [AUSTERLITZ,[1.909,47.903],[2.069,47.223],[1.693,46.813],[1.264,45.834],[1.532,45.158]],
+      // Bourges branch off Vierzon
+      [[2.069,47.223],[2.394,47.081]],
+    ],
+    stations: [
+      { name:'Orléans',     lon: 1.909, lat:47.903, tgvMin: 60 },
+      { name:'Vierzon',     lon: 2.069, lat:47.223, tgvMin: 90 },
+      { name:'Bourges',     lon: 2.394, lat:47.081, tgvMin:115 },
+      { name:'Châteauroux', lon: 1.693, lat:46.813, tgvMin:135 },
+      { name:'Limoges',     lon: 1.264, lat:45.834, tgvMin:175 },
+      { name:'Brive',       lon: 1.532, lat:45.158, tgvMin:215 },
+    ],
+  },
+  // ── Gare du Nord (20 min from 12th) ──────────────────────────────────────
+  {
+    id: 'paris-nord', name: 'Paris → Lille / Picardie',
+    color: '#fbbf24', homeMin: 20,
+    route: [
+      // TGV Nord: straight north → Arras → Douai → Lille
+      [GARE_DU_NORD,[2.50,49.50],[2.779,50.291],[3.080,50.372],[3.070,50.637]],
+      // Picardie/Amiens branch via Creil
+      [GARE_DU_NORD,[2.478,49.259],[2.296,49.893]],
+    ],
+    stations: [
+      { name:'Creil',  lon: 2.478, lat:49.259, tgvMin: 30 },
+      { name:'Amiens', lon: 2.296, lat:49.893, tgvMin: 70 },
+      { name:'Arras',  lon: 2.779, lat:50.291, tgvMin: 50 },
+      { name:'Douai',  lon: 3.080, lat:50.372, tgvMin: 55 },
+      { name:'Lille',  lon: 3.070, lat:50.637, tgvMin: 60 },
+    ],
+  },
+]
+
+const DEPT_NAMES = {
+  // Montparnasse axes
+  '16':'Charente','17':'Charente-Maritime','79':'Deux-Sèvres','86':'Vienne',
+  '87':'Haute-Vienne','24':'Dordogne','33':'Gironde','35':'Ille-et-Vilaine',
+  '44':'Loire-Atlantique','49':'Maine-et-Loire','72':'Sarthe','53':'Mayenne',
+  '22':"Côtes-d'Armor",'29':'Finistère','56':'Morbihan','85':'Vendée',
+  // Paris-Lyon axis
+  '21':'Côte-d\'Or','71':'Saône-et-Loire','69':'Rhône','38':'Isère',
+  '26':'Drôme','07':'Ardèche','84':'Vaucluse','13':'Bouches-du-Rhône',
+  '30':'Gard','34':'Hérault','83':'Var',
+  // Paris-Est / Strasbourg axis
+  '51':'Marne','52':'Haute-Marne','54':'Meurthe-et-Moselle','55':'Meuse',
+  '57':'Moselle','67':'Bas-Rhin','68':'Haut-Rhin','08':'Ardennes',
+  // Paris-Normandie axis
+  '14':'Calvados','27':'Eure','50':'Manche','61':'Orne','76':'Seine-Maritime',
+  // Paris-Bercy → Clermont-Ferrand axis
+  '58':'Nièvre','03':'Allier','63':'Puy-de-Dôme','15':'Cantal','43':'Haute-Loire',
+  // Paris-Austerlitz → Limoges/Brive axis
+  '45':'Loiret','18':'Cher','36':'Indre','23':'Creuse','19':'Corrèze',
+  '46':'Lot',
+  // Paris-Nord → Lille/Picardie axis
+  '59':'Nord','60':'Oise','62':'Pas-de-Calais','80':'Somme','02':'Aisne',
+}
+
+// ── State ─────────────────────────────────────────────────────────────────────
+let map              = null
+let communesLoaded   = false
+let selectedAxisId   = null
+let hoveredAxisId    = null
+let selectedStationIdx = null
+let mapMode          = null   // 'heatmap' | null
+let hoveredCommuneCode = null
+let driveRequestId     = 0        // discard stale OSRM responses
+let dvfActive          = false    // true when DVF dot layer is on screen
+let currentCommuneProps = null    // props of commune currently shown in card
+let dvfCache           = {}       // code → filtered GeoJSON features[]
+let dvfPopup           = null     // active MapLibre popup
+let terrainVisible     = false    // IGN hillshade overlay on/off
+
+// ── Boot ──────────────────────────────────────────────────────────────────────
+window.onload = () => {
+  buildAxisList()
+  initMap()
+}
+
+// ── Sidebar axis list ─────────────────────────────────────────────────────────
+function buildAxisList() {
+  const container = document.getElementById('axis-list')
+  for (const ax of AXES) {
+    const el = document.createElement('div')
+    el.className = 'axis-item'
+    el.id = `axis-item-${ax.id}`
+    const shortName = ax.name.replace('Paris → ', '')
+    el.title = ax.name   // full name on hover
+    el.innerHTML = `<div class="axis-dot" style="background:${ax.color}"></div><span>${shortName}</span><div class="axis-deselect" title="Deselect axis">✕</div>`
+    el.addEventListener('mouseenter', () => {
+      if (selectedAxisId !== null) return
+      el.classList.add('hovered')
+      hoveredAxisId = ax.id
+      refreshAxisPaint()
+    })
+    el.addEventListener('mouseleave', () => {
+      if (selectedAxisId !== null) return
+      el.classList.remove('hovered')
+      hoveredAxisId = null
+      refreshAxisPaint()
+    })
+    el.addEventListener('click', () => {
+      // In station state, clicking the active axis goes back one level (deselect station only)
+      if (selectedStationIdx !== null && ax.id === selectedAxisId) {
+        deselectStation()
+      } else {
+        toggleAxis(ax.id)
+      }
+    })
+    container.appendChild(el)
+  }
+}
+
+// ── Haversine ─────────────────────────────────────────────────────────────────
+function haversineKm(lon1, lat1, lon2, lat2) {
+  const R = 6371, r = Math.PI / 180
+  const dLat = (lat2-lat1)*r, dLon = (lon2-lon1)*r
+  const a = Math.sin(dLat/2)**2 + Math.cos(lat1*r)*Math.cos(lat2*r)*Math.sin(dLon/2)**2
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a))
+}
+
+function estimateTravelMin(lon, lat, stations, homeMin) {
+  let best = Infinity
+  for (const st of stations) {
+    const d = haversineKm(lon, lat, st.lon, st.lat)
+    const total = homeMin + st.tgvMin + (d * ROAD_FACTOR / DRIVE_SPEED_KMH) * 60
+    if (total < best) best = total
+  }
+  return Math.round(best)
+}
+
+// ── Map init ──────────────────────────────────────────────────────────────────
+function initMap() {
+  map = new maplibregl.Map({
+    container: 'map',
+    style: 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
+    center: [1.5, 46.8], zoom: 5.2, minZoom: 4, maxZoom: 14,
+  })
+  map.addControl(new maplibregl.NavigationControl(), 'top-right')
+  map.addControl(new maplibregl.ScaleControl({ unit:'metric' }), 'bottom-right')
+
+  map.on('load', async () => {
+
+    // ── Sources ───────────────────────────────────────────────────────────
+    map.addSource('communes', {
+      type: 'geojson',
+      data: { type:'FeatureCollection', features:[] },
+      promoteId: 'code',
+    })
+    map.addSource('axes', {
+      type: 'geojson',
+      data: buildAxesGeoJSON(),
+    })
+    map.addSource('all-stations', {
+      type: 'geojson',
+      data: buildAllStationsGeoJSON(),
+    })
+    map.addSource('stations', {
+      type: 'geojson',
+      data: { type:'FeatureCollection', features:[] },
+    })
+
+    // ── Layers ────────────────────────────────────────────────────────────
+
+    // One fill layer per axis, pre-compiled at startup (visibility toggled, no shader recompile)
+    for (const ax of AXES) {
+      map.addLayer({
+        id: `communes-fill-${ax.id}`,
+        type: 'fill', source: 'communes',
+        layout: { visibility: 'none' },
+        paint: { 'fill-color': makeColorRamp(`tm_${ax.id}`), 'fill-opacity': 0.65 },
+      })
+    }
+
+    // All-routes layer — colors by best time across any axis
+    map.addLayer({
+      id: 'communes-fill-all',
+      type: 'fill', source: 'communes',
+      layout: { visibility: 'none' },
+      paint: { 'fill-color': makeColorRamp('tm_best'), 'fill-opacity': 0.65 },
+    })
+
+    // Commune borders
+    map.addLayer({
+      id: 'communes-stroke', type: 'line', source: 'communes',
+      layout: { visibility: 'none' },
+      paint: {
+        'line-color': '#6b7280',
+        'line-width': ['interpolate',['linear'],['zoom'],5,0.1,10,0.6],
+        'line-opacity': 0.4,
+      },
+    })
+
+    // Selected commune — thick white border
+    map.addLayer({
+      id: 'communes-selected-border', type: 'line', source: 'communes',
+      filter: ['==', ['get', 'code'], ''],
+      paint: {
+        'line-color': '#ffffff',
+        'line-width': 2.5,
+        'line-opacity': 0.9,
+      },
+    })
+
+    // Hover highlight — invisible fill, drives cursor and click events
+    map.addLayer({
+      id: 'communes-hover', type: 'fill', source: 'communes',
+      paint: {
+        'fill-color': '#86efac',
+        'fill-opacity': ['case',['boolean',['feature-state','hovered'],false],0.4,0],
+      },
+    })
+
+    // Axis lines + wide invisible hit area
+    map.addLayer({
+      id: 'axis-lines', type: 'line', source: 'axes',
+      paint: { 'line-color': ['get','color'], 'line-width': 2.5, 'line-opacity': 0.5 },
+    })
+    map.addLayer({
+      id: 'axis-hit', type: 'line', source: 'axes',
+      paint: { 'line-color': '#fff', 'line-width': 16, 'line-opacity': 0.001 },
+    })
+
+    // Always-visible small station dots for all axes
+    map.addLayer({
+      id: 'all-station-dots', type: 'circle', source: 'all-stations',
+      paint: {
+        'circle-radius': 3,
+        'circle-color': ['get','color'],
+        'circle-stroke-color': '#0f1117',
+        'circle-stroke-width': 1.5,
+        'circle-opacity': 0.55,
+        'circle-stroke-opacity': 0.55,
+      },
+    })
+
+    // Named station circles + labels for selected axis
+    map.addLayer({
+      id: 'station-circles', type: 'circle', source: 'stations',
+      paint: {
+        'circle-radius':       ['case',['boolean',['get','isSelected'],false], 7, 5],
+        'circle-color':        ['case',['boolean',['get','isSelected'],false], '#22c55e', ['get','color']],
+        'circle-stroke-color': '#0f1117',
+        'circle-stroke-width': 2,
+      },
+    })
+    map.addLayer({
+      id: 'station-labels', type: 'symbol', source: 'stations',
+      layout: {
+        'text-field': ['get','name'], 'text-size': 11,
+        'text-offset': [0,-1.4], 'text-anchor': 'bottom',
+        'text-font': ['Open Sans Semibold','Arial Unicode MS Bold'],
+      },
+      paint: { 'text-color':'#f9fafb', 'text-halo-color':'#0f1117', 'text-halo-width':1.5 },
+    })
+
+    // ── DVF transaction dots ──────────────────────────────────────────────
+    map.addSource('dvf-transactions', {
+      type: 'geojson',
+      data: { type:'FeatureCollection', features:[] },
+    })
+    map.addLayer({
+      id: 'dvf-circles', type: 'circle', source: 'dvf-transactions',
+      layout: { visibility: 'none' },
+      paint: {
+        'circle-radius': ['interpolate',['linear'],['zoom'], 8,5, 13,9],
+        'circle-color': [
+          'interpolate', ['linear'], ['get','ppm2'],
+           800, '#15803d',
+          1500, '#84cc16',
+          2000, '#eab308',
+          2500, '#f97316',
+          3500, '#dc2626',
+        ],
+        'circle-stroke-color': '#0f1117',
+        'circle-stroke-width': 1.5,
+        'circle-opacity': 0.9,
+      },
+    })
+
+    // ── IGN hillshade overlay (data.geopf.fr, no API key required) ───────
+    // Inserted before communes-stroke so terrain shows under borders + labels
+    map.addSource('ign-hillshade', {
+      type: 'raster',
+      tiles: [
+        'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0' +
+        '&LAYER=ELEVATION.ELEVATIONGRIDCOVERAGE.SHADOW&STYLE=estompage_grayscale' +
+        '&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=image%2Fpng',
+      ],
+      tileSize: 256,
+      attribution: '© IGN Géoportail',
+    })
+    map.addLayer({
+      id: 'ign-hillshade', type: 'raster', source: 'ign-hillshade',
+      layout: { visibility: 'none' },
+      paint: { 'raster-opacity': 0.4 },
+    }, 'communes-stroke')   // render below stroke, station pins, labels
+
+    // ── Axis interactions ─────────────────────────────────────────────────
+    map.on('mousemove', 'axis-hit', (e) => {
+      if (!e.features.length) return
+      const id = e.features[0].properties.axisId
+      if (id === hoveredAxisId) return
+      hoveredAxisId = id
+      refreshAxisPaint()
+      map.getCanvas().style.cursor = 'pointer'
+      if (selectedAxisId === null) {
+        document.querySelectorAll('.axis-item').forEach(el => el.classList.remove('hovered'))
+        document.getElementById(`axis-item-${id}`)?.classList.add('hovered')
+      }
+    })
+    map.on('mouseleave', 'axis-hit', () => {
+      hoveredAxisId = null
+      refreshAxisPaint()
+      map.getCanvas().style.cursor = ''
+      if (selectedAxisId === null) {
+        document.querySelectorAll('.axis-item').forEach(el => el.classList.remove('hovered'))
+      }
+    })
+    // ── Station cursor ────────────────────────────────────────────────────
+    map.on('mousemove', 'station-circles', () => { map.getCanvas().style.cursor = 'pointer' })
+    map.on('mouseleave', 'station-circles', () => { map.getCanvas().style.cursor = '' })
+
+    // ── Commune hover highlight — only active when a station is selected ──
+    map.on('mousemove', 'communes-hover', (e) => {
+      if (selectedStationIdx === null) return
+      if (!e.features.length) return
+      const code = e.features[0].properties.code
+      if (code === hoveredCommuneCode) return
+      clearCommuneHover()
+      hoveredCommuneCode = code
+      map.setFeatureState({ source:'communes', id:code }, { hovered:true })
+      map.getCanvas().style.cursor = 'pointer'
+    })
+    map.on('mouseleave', 'communes-hover', () => {
+      clearCommuneHover()
+      map.getCanvas().style.cursor = ''
+    })
+
+    // ── Unified click handler — priority: station > axis > commune ────────
+    // Single handler via queryRenderedFeatures eliminates all event-propagation
+    // race conditions between layers. Axis clicks are blocked in STATION state
+    // to prevent accidental deselection while exploring communes.
+    map.on('click', (e) => {
+      const hits = map.queryRenderedFeatures(e.point, {
+        layers: ['dvf-circles', 'station-circles', 'axis-hit', 'communes-hover'],
+      })
+
+      // Priority 0: DVF transaction dot (only visible in DVF mode)
+      const df = hits.find(f => f.layer.id === 'dvf-circles')
+      if (df) { showDvfPopup(df); return }
+
+      // Priority 1: station pin (any state)
+      const sf = hits.find(f => f.layer.id === 'station-circles')
+      if (sf) {
+        const { axisId, stationIdx } = sf.properties
+        const idx = Number(stationIdx)
+        if (selectedStationIdx === idx) {
+          deselectStation()
+        } else {
+          selectStation(axisId, idx)
+        }
+        return
+      }
+
+      // Priority 2: axis line — only in NULL, ALL-ROUTES, or AXIS state
+      // Blocked in STATION state: a mis-click on the line shouldn't wipe out
+      // the current station selection and heatmap.
+      const af = hits.find(f => f.layer.id === 'axis-hit')
+      if (af && selectedStationIdx === null) {
+        toggleAxis(af.properties.axisId)
+        return
+      }
+
+      // Priority 3: commune fill — only in STATION state
+      const cf = hits.find(f => f.layer.id === 'communes-hover')
+      if (cf && selectedStationIdx !== null) {
+        if (dvfActive) exitDvfMode()   // clicking a new commune exits DVF drill-down
+        showCommune(cf.properties)
+        return
+      }
+    })
+
+    // ── Keyboard shortcuts ────────────────────────────────────────────────
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (dvfActive)                  exitDvfMode()
+        else if (selectedStationIdx !== null) deselectStation()
+        else if (selectedAxisId !== null)     toggleAxis(selectedAxisId)
+      }
+    })
+
+    // ── Load communes ─────────────────────────────────────────────────────
+    setStatus('wait', 'Loading communes (6 MB)…')
+    try {
+      const res = await fetch(COMMUNES_URL)
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const geojson = await res.json()
+      setStatus('wait', 'Computing travel times…')
+      for (const f of geojson.features) {
+        if (!f.geometry?.coordinates?.length) continue
+        try {
+          const b = turf.bbox(f)
+          f.properties._cx = (b[0]+b[2])/2
+          f.properties._cy = (b[1]+b[3])/2
+        } catch(e) { continue }
+        let globalBest = Infinity
+        for (const ax of AXES) {
+          let best = Infinity
+          for (let i = 0; i < ax.stations.length; i++) {
+            const st = ax.stations[i]
+            const d = haversineKm(f.properties._cx, f.properties._cy, st.lon, st.lat)
+            const t = Math.round(ax.homeMin + st.tgvMin + (d * ROAD_FACTOR / DRIVE_SPEED_KMH) * 60)
+            f.properties[`ts_${ax.id}_${i}`] = t   // time via this specific station
+            if (t < best) best = t
+          }
+          f.properties[`tm_${ax.id}`] = best        // best-of-axis (used in NULL/AXIS state)
+          if (best < globalBest) globalBest = best
+        }
+        f.properties['tm_best'] = globalBest        // best across all axes (used in All Routes mode)
+      }
+      map.getSource('communes').setData(geojson)
+      communesLoaded = true
+      setStatus('ok', `${geojson.features.length.toLocaleString()} communes loaded`)
+      // If user already selected an axis before load finished, activate the heatmap now
+      if (selectedAxisId) activateHeatmap(selectedAxisId)
+    } catch (err) {
+      setStatus('err', `Failed to load communes: ${err.message}`)
+    }
+  })
+}
+
+// ── Axis GeoJSON ──────────────────────────────────────────────────────────────
+function buildAxesGeoJSON() {
+  return {
+    type: 'FeatureCollection',
+    features: AXES.map(ax => ({
+      type: 'Feature',
+      properties: { axisId: ax.id, color: ax.color, name: ax.name },
+      geometry: { type:'MultiLineString', coordinates: ax.route },
+    })),
+  }
+}
+
+function buildAllStationsGeoJSON() {
+  const seen = new Set()
+  return {
+    type: 'FeatureCollection',
+    features: AXES.flatMap(ax =>
+      ax.stations.map(st => {
+        const key = `${st.lon},${st.lat}`
+        if (seen.has(key)) return null
+        seen.add(key)
+        return {
+          type: 'Feature',
+          properties: { axisId: ax.id, color: ax.color, name: st.name },
+          geometry: { type:'Point', coordinates:[st.lon, st.lat] },
+        }
+      }).filter(Boolean)
+    ),
+  }
+}
+
+// ── Axis paint ────────────────────────────────────────────────────────────────
+function refreshAxisPaint() {
+  if (!map.getLayer('axis-lines')) return
+  const sel = selectedAxisId, hov = hoveredAxisId
+  const widthCases = [], opacCases = []
+  if (sel) { widthCases.push(sel, 4.5); opacCases.push(sel, 1.0) }
+  if (hov && hov !== sel) { widthCases.push(hov, 3.5); opacCases.push(hov, 0.85) }
+  map.setPaintProperty('axis-lines', 'line-width',
+    widthCases.length ? ['match',['get','axisId'],...widthCases, 2.5] : 2.5)
+  map.setPaintProperty('axis-lines', 'line-opacity',
+    opacCases.length  ? ['match',['get','axisId'],...opacCases,  0.45] : 0.45)
+}
+
+// ── All-routes mode ───────────────────────────────────────────────────────────
+function setAxisMode(mode) {
+  if (mode === 'all') {
+    // Deselect any specific axis first
+    if (selectedAxisId && selectedAxisId !== '__all__') {
+      document.getElementById(`axis-item-${selectedAxisId}`)?.classList.remove('selected')
+    }
+    exitDvfMode()
+    currentCommuneProps = null
+    selectedAxisId = '__all__'
+    selectedStationIdx = null
+    clearCommuneHover()
+    if (map.getLayer('communes-selected-border')) {
+      map.setFilter('communes-selected-border', ['==', ['get', 'code'], ''])
+    }
+    map.getSource('stations').setData({ type:'FeatureCollection', features:[] })
+    document.getElementById('filter-section').style.display = 'block'
+    document.getElementById('travel-summary').style.display = 'none'
+    document.getElementById('station-info').style.display = 'none'
+    document.getElementById('commune-card').style.display = 'none'
+    document.getElementById('dvf-section').style.display = 'none'
+    document.getElementById('risk-section').style.display = 'none'
+    document.getElementById('empty-state').style.display = 'block'
+    document.getElementById('empty-hint').innerHTML = 'All lines shown.<br>Pick one to select stations.'
+    document.querySelectorAll('.axis-item').forEach(el => el.classList.remove('selected','hovered'))
+    activateHeatmap('__all__')
+    refreshAxisPaint()
+    map.flyTo({ center: [1.5, 46.8], zoom: 5.4, duration: 800 })
+  } else {
+    // Deactivate all-routes mode
+    if (selectedAxisId === '__all__') {
+      selectedAxisId = null
+      deactivateAll()
+      document.getElementById('filter-section').style.display = 'none'
+      document.getElementById('empty-state').style.display = 'block'
+      document.getElementById('empty-hint').innerHTML = 'Click a train axis,<br>then pick a station.'
+      refreshAxisPaint()
+    }
+  }
+}
+
+// ── Toggle axis ───────────────────────────────────────────────────────────────
+function toggleAxis(axisId) {
+  if (selectedAxisId === axisId) {
+    // Deselect → null state
+    exitDvfMode()
+    currentCommuneProps = null
+    selectedAxisId = null
+    selectedStationIdx = null
+    clearCommuneHover()
+    document.getElementById(`axis-item-${axisId}`)?.classList.remove('selected')
+    document.getElementById('empty-hint').innerHTML = 'Click a train axis,<br>then pick a station.'
+    map.getSource('stations').setData({ type:'FeatureCollection', features:[] })
+    document.getElementById('filter-section').style.display = 'none'
+    document.getElementById('station-info').style.display = 'none'
+    document.getElementById('commune-card').style.display = 'none'
+    document.getElementById('dvf-section').style.display = 'none'
+    document.getElementById('risk-section').style.display = 'none'
+    document.getElementById('empty-state').style.display = 'block'
+    document.querySelector('input[name=axisMode][value=single]').checked = true
+    deactivateAll()
+    refreshAxisPaint()
+    map.flyTo({ center: [1.5, 46.8], zoom: 5.2, duration: 800 })
+  } else {
+    // Select axis → heatmap visible, await station pick
+    // If coming from all-routes mode, sync radio back to single
+    if (selectedAxisId === '__all__') {
+      document.querySelector('input[name=axisMode][value=single]').checked = true
+    } else if (selectedAxisId) {
+      document.getElementById(`axis-item-${selectedAxisId}`)?.classList.remove('selected')
+    }
+    selectedAxisId = axisId
+    selectedStationIdx = null
+    document.querySelectorAll('.axis-item').forEach(el => el.classList.remove('selected','hovered'))
+    document.getElementById(`axis-item-${axisId}`)?.classList.add('selected')
+    document.getElementById('filter-section').style.display = 'block'
+    document.getElementById('travel-summary').style.display = 'none'
+    document.getElementById('station-info').style.display = 'none'
+    document.getElementById('empty-state').style.display = 'block'
+    document.getElementById('commune-card').style.display = 'none'
+    document.getElementById('empty-hint').innerHTML = 'Now pick a station<br>to zoom in.'
+    updateStationPins(axisId, null)
+    activateHeatmap(axisId)
+    refreshAxisPaint()
+  }
+}
+
+// ── Heatmap ───────────────────────────────────────────────────────────────────
+// stationIdx: if set, color by time via that specific station; else best-of-axis
+// axisId '__all__' shows best-of-all-axes heatmap
+function activateHeatmap(axisId, stationIdx = null) {
+  if (!communesLoaded) return
+  const maxVal = Number(document.getElementById('travel-slider').value)
+
+  // Hide all axis-specific layers first
+  for (const ax of AXES) {
+    map.setLayoutProperty(`communes-fill-${ax.id}`, 'visibility', 'none')
+    map.setFilter(`communes-fill-${ax.id}`, null)
+  }
+
+  if (axisId === '__all__') {
+    const filter = ['<=', ['coalesce', ['get', 'tm_best'], 999], maxVal]
+    map.setFilter('communes-fill-all', filter)
+    map.setFilter('communes-stroke', filter)
+    map.setLayoutProperty('communes-fill-all', 'visibility', 'visible')
+    map.setLayoutProperty('communes-stroke', 'visibility', 'visible')
+  } else {
+    map.setLayoutProperty('communes-fill-all', 'visibility', 'none')
+    map.setFilter('communes-fill-all', null)
+    const prop   = stationIdx !== null ? `ts_${axisId}_${stationIdx}` : `tm_${axisId}`
+    const filter = ['<=', ['coalesce', ['get', prop], 999], maxVal]
+    map.setPaintProperty(`communes-fill-${axisId}`, 'fill-color', makeColorRamp(prop))
+    map.setFilter(`communes-fill-${axisId}`, filter)
+    map.setFilter('communes-stroke', filter)
+    map.setLayoutProperty(`communes-fill-${axisId}`, 'visibility', 'visible')
+    map.setLayoutProperty('communes-stroke', 'visibility', 'visible')
+  }
+  mapMode = 'heatmap'
+}
+
+function deactivateAll() {
+  if (!map) return
+  for (const ax of AXES) {
+    map.setLayoutProperty(`communes-fill-${ax.id}`, 'visibility', 'none')
+    map.setFilter(`communes-fill-${ax.id}`, null)
+  }
+  map.setLayoutProperty('communes-fill-all', 'visibility', 'none')
+  map.setFilter('communes-fill-all', null)
+  map.setLayoutProperty('communes-stroke', 'visibility', 'none')
+  map.setFilter('communes-stroke', null)
+  mapMode = null
+}
+
+// ── Slider ────────────────────────────────────────────────────────────────────
+function updateTravelFilter(val) {
+  val = Number(val)
+  const h = Math.floor(val/60), m = val%60
+  document.getElementById('travel-display').textContent =
+    m === 0 ? `${h}h` : `${h}h${String(m).padStart(2,'0')}`
+  // Update station drive budget display
+  if (selectedStationIdx !== null && selectedAxisId) {
+    const st = AXES.find(a => a.id === selectedAxisId)?.stations[selectedStationIdx]
+    if (st) {
+      const ax = AXES.find(a => a.id === selectedAxisId)
+      const driveMin = Math.max(0, val - (ax?.homeMin ?? 25) - st.tgvMin)
+      document.getElementById('st-meta').textContent =
+        `${st.tgvMin} min TGV · up to ${driveMin} min driving`
+    }
+  }
+  if (mapMode === 'heatmap' && selectedAxisId) {
+    const idx = selectedAxisId === '__all__' ? null : selectedStationIdx
+    activateHeatmap(selectedAxisId, idx)
+  }
+}
+
+// ── Station pins ──────────────────────────────────────────────────────────────
+function updateStationPins(axisId, selectedIdx) {
+  const ax = AXES.find(a => a.id === axisId)
+  if (!ax) return
+  map.getSource('stations').setData({
+    type: 'FeatureCollection',
+    features: ax.stations.map((st, i) => ({
+      type: 'Feature',
+      properties: { name:st.name, axisId, stationIdx:i, color:ax.color, isSelected:i===selectedIdx },
+      geometry: { type:'Point', coordinates:[st.lon, st.lat] },
+    })),
+  })
+}
+
+// ── Select station — zoom + show info, heatmap unchanged ──────────────────────
+function selectStation(axisId, stationIdx) {
+  const ax = AXES.find(a => a.id === axisId)
+  const st = ax?.stations[stationIdx]
+  if (!st) return
+
+  selectedStationIdx = stationIdx
+  updateStationPins(axisId, stationIdx)
+  activateHeatmap(axisId, stationIdx)   // re-color by time via this station
+
+  const maxTotal = Number(document.getElementById('travel-slider').value)
+  const ax2 = AXES.find(a => a.id === axisId)
+  const driveMin = Math.max(0, maxTotal - (ax2?.homeMin ?? 25) - st.tgvMin)
+
+  document.getElementById('station-info').style.display = 'block'
+  document.getElementById('st-name').textContent = st.name
+  document.getElementById('st-meta').textContent =
+    `${st.tgvMin} min TGV · up to ${driveMin} min driving`
+
+  // Zoom to station area — respect current zoom if already tighter than z8
+  map.flyTo({ center: [st.lon, st.lat], zoom: Math.max(map.getZoom(), 8), duration: 1000 })
+}
+
+// ── Deselect station — back to axis view ─────────────────────────────────────
+function deselectStation() {
+  if (selectedStationIdx === null) return
+  exitDvfMode()                   // exit DVF drill-down if active
+  currentCommuneProps = null
+  const axisId = selectedAxisId   // capture before clearing
+  selectedStationIdx = null
+  clearCommuneHover()
+  if (map.getLayer('communes-selected-border')) {
+    map.setFilter('communes-selected-border', ['==', ['get', 'code'], ''])
+  }
+  updateStationPins(axisId, null)
+  activateHeatmap(axisId)         // restore best-of-axis coloring
+  document.getElementById('station-info').style.display = 'none'
+  document.getElementById('travel-summary').style.display = 'none'
+  document.getElementById('empty-state').style.display = 'block'
+  document.getElementById('commune-card').style.display = 'none'
+  document.getElementById('dvf-section').style.display = 'none'
+  document.getElementById('risk-section').style.display = 'none'
+  document.getElementById('empty-hint').innerHTML = 'Now pick a station<br>to zoom in.'
+  // Fit to the axis stations bounding box — stay in context, don't fly back to all-France
+  const ax = AXES.find(a => a.id === axisId)
+  if (ax) {
+    const lons = ax.stations.map(s => s.lon)
+    const lats = ax.stations.map(s => s.lat)
+    map.fitBounds(
+      [[Math.min(...lons) - 0.5, Math.min(...lats) - 0.5],
+       [Math.max(...lons) + 0.5, Math.max(...lats) + 0.5]],
+      { padding: 60, duration: 800, maxZoom: 9 }
+    )
+  }
+}
+
+// ── Commune hover cleanup ─────────────────────────────────────────────────────
+function clearCommuneHover() {
+  if (hoveredCommuneCode) {
+    map.setFeatureState({ source:'communes', id:hoveredCommuneCode }, { hovered:false })
+    hoveredCommuneCode = null
+  }
+}
+
+// ── Commune card ──────────────────────────────────────────────────────────────
+async function showCommune(props) {
+  currentCommuneProps = props   // store for DVF mode
+  const dept = props.codeDepartement || props.code?.substring(0,2) || '?'
+  // Highlight selected commune on the map
+  if (map.getLayer('communes-selected-border')) {
+    map.setFilter('communes-selected-border', ['==', ['get', 'code'], props.code || ''])
+  }
+  document.getElementById('empty-state').style.display = 'none'
+  document.getElementById('commune-card').style.display = 'block'
+  document.getElementById('c-name').textContent = props.nom || '—'
+  document.getElementById('c-dept').textContent = DEPT_NAMES[dept] || `Département ${dept}`
+  document.getElementById('c-code').textContent = '…'
+  const deptName = DEPT_NAMES[dept]
+  document.getElementById('c-dep-num').textContent = deptName ? `${dept} (${deptName})` : dept
+  // Fetch postal code from the French geo API
+  ;(async () => {
+    const savedCode = props.code
+    try {
+      const r = await fetch(`https://geo.api.gouv.fr/communes/${savedCode}?fields=codesPostaux`)
+      if (!r.ok) throw new Error(`HTTP ${r.status}`)
+      const j = await r.json()
+      if (currentCommuneProps?.code !== savedCode) return
+      const codes = j.codesPostaux
+      document.getElementById('c-code').textContent =
+        codes?.length ? codes.join(', ') : '—'
+    } catch (_) {
+      if (currentCommuneProps?.code === savedCode) {
+        document.getElementById('c-code').textContent = '—'
+      }
+    }
+  })()
+
+  // Door-to-door time — matches heatmap color exactly
+  const timeProp = selectedStationIdx !== null
+    ? `ts_${selectedAxisId}_${selectedStationIdx}`
+    : `tm_${selectedAxisId}`
+  const axisTime = selectedAxisId ? props[timeProp] : null
+  document.getElementById('c-travel').textContent = axisTime ? fmtMin(axisTime) : '—'
+
+  // Show travel summary in filter section
+  document.getElementById('travel-summary').style.display = 'block'
+
+  // Economics section — always show; TFB updates async, DVF section shows own content
+  document.getElementById('dvf-section').style.display = 'block'
+  document.getElementById('econ-tfb').textContent = '…'
+  document.getElementById('econ-tfb').style.color = '#4b5563'
+  fetchTfbRate(props.code)
+
+  // DVF sales summary — async, updates the section when data arrives
+  showDvfSummary(props)
+
+  // Environment section — terrain + flood + clay + sunshine (risk-section shown by fetchRiskData)
+  fetchRiskData(props.code, props._cx, props._cy)
+  if (props._cy != null && props._cx != null) {
+    fetchTerrainRoughness(props._cx, props._cy)
+    fetchSunshine(props._cy, props._cx)
+  } else {
+    const terrEl = document.getElementById('c-terrain')
+    terrEl.textContent = '—'; terrEl.style.color = '#6b7280'
+    const s = document.getElementById('risk-sunshine')
+    s.textContent = '—'; s.style.color = '#6b7280'
+  }
+
+  // Drive from station — show haversine immediately, then refine with OSRM road routing
+  const ax = AXES.find(a => a.id === selectedAxisId)
+  const st = ax?.stations[selectedStationIdx]
+  const cx = props._cx, cy = props._cy
+  const driveEl = document.getElementById('c-drive')
+  if (st && cx != null && cy != null) {
+    // Immediate haversine estimate while OSRM loads
+    const fallbackMin = Math.round(haversineKm(cx, cy, st.lon, st.lat) * ROAD_FACTOR / DRIVE_SPEED_KMH * 60)
+    driveEl.textContent = `~${fallbackMin} min`
+    driveEl.style.color = '#6b7280'
+
+    const reqId = ++driveRequestId
+    try {
+      const roadMin = await getRoadDriveMin(st.lon, st.lat, cx, cy)
+      if (reqId === driveRequestId) {   // discard if user already clicked a different commune
+        driveEl.textContent = `${roadMin} min`
+        driveEl.style.color = ''
+      }
+    } catch (_) {
+      // Network error — keep haversine estimate, mark clearly as estimate
+      if (reqId === driveRequestId) driveEl.textContent = `~${fallbackMin} min`
+    }
+  } else {
+    driveEl.textContent = '—'
+  }
+}
+
+// ── DVF data loading ──────────────────────────────────────────────────────────
+// Fetches last 3 years of DVF CSV for a commune, filters to maisons with valid
+// price/surface/coords, caches result. Returns GeoJSON features[].
+async function loadDvfData(code, dept) {
+  if (dvfCache[code]) return dvfCache[code]
+
+  // files.data.gouv.fr doesn't send CORS headers — route through corsproxy.io
+  const PROXY  = 'https://corsproxy.io/?'
+  const years  = ['2022', '2023', '2024', '2025']
+  const rows   = []
+  await Promise.all(years.map(async yr => {
+    const target = `https://files.data.gouv.fr/geo-dvf/latest/csv/${yr}/communes/${dept}/${code}.csv`
+    const url    = PROXY + target
+    try {
+      const res = await fetch(url)
+      if (!res.ok) return
+      rows.push(...parseDvfCsv(await res.text()))
+    } catch (_) {}
+  }))
+
+  const features = rows
+    .filter(r => {
+      if (r.type_local !== 'Maison') return false
+      const price = parsePrice(r.valeur_fonciere)
+      const surf  = parseFloat(r.surface_reelle_bati)
+      const lon   = parseFloat(r.longitude)
+      const lat   = parseFloat(r.latitude)
+      return price >= 20000 && surf >= 20 && lon && lat
+    })
+    .map(r => {
+      const price   = parsePrice(r.valeur_fonciere)
+      const surf    = parseFloat(r.surface_reelle_bati)
+      const terrain = parseFloat(r.surface_terrain) || 0
+      const pieces  = parseInt(r.nombre_pieces_principales) || 0
+      return {
+        type: 'Feature',
+        geometry: { type:'Point', coordinates:[parseFloat(r.longitude), parseFloat(r.latitude)] },
+        properties: {
+          price, surf, terrain, pieces,
+          ppm2: Math.round(price / surf),
+          date: r.date_mutation?.substring(0, 7) || '?',   // YYYY-MM
+        },
+      }
+    })
+
+  dvfCache[code] = features
+  return features
+}
+
+// Minimal but correct quoted-CSV parser (handles fields with commas inside quotes)
+function parseDvfCsv(text) {
+  const lines = text.split('\n')
+  if (lines.length < 2) return []
+  const parseRow = line => {
+    const fields = []; let i = 0, f = ''
+    while (i < line.length) {
+      if (line[i] === '"') {
+        i++
+        while (i < line.length) {
+          if (line[i] === '"' && line[i+1] === '"') { f += '"'; i += 2 }
+          else if (line[i] === '"') { i++; break }
+          else { f += line[i++] }
+        }
+      } else if (line[i] === ',') { fields.push(f); f = ''; i++ }
+      else { f += line[i++] }
+    }
+    fields.push(f)
+    return fields
+  }
+  const headers = parseRow(lines[0]).map(h => h.trim())
+  return lines.slice(1).filter(l => l.trim()).map(line => {
+    const vals = parseRow(line)
+    const obj = {}
+    headers.forEach((h, i) => { obj[h] = vals[i]?.trim() ?? '' })
+    return obj
+  })
+}
+
+// Handle both dot and French comma decimal notation
+function parsePrice(str) {
+  if (!str) return 0
+  return parseFloat(str.replace(/\s/g, '').replace(',', '.')) || 0
+}
+
+function arrMedian(nums) {
+  if (!nums.length) return 0
+  const s = [...nums].sort((a, b) => a - b)
+  const m = Math.floor(s.length / 2)
+  return s.length % 2 ? s[m] : Math.round((s[m-1] + s[m]) / 2)
+}
+
+// Load and render DVF summary in the commune card
+async function showDvfSummary(props) {
+  const code = props.code
+  const dept = props.codeDepartement || code.substring(0, 2)
+
+  document.getElementById('dvf-status').style.display  = 'block'
+  document.getElementById('dvf-status').textContent    = 'Loading sales data…'
+  document.getElementById('dvf-rows').style.display    = 'none'
+
+  try {
+    const features = await loadDvfData(code, dept)
+    // Guard: user may have deselected the commune while data was loading
+    if (currentCommuneProps?.code !== code) return
+
+    if (!features.length) {
+      document.getElementById('dvf-status').textContent = 'No recent maison sales found.'
+      return
+    }
+    const med = arrMedian(features.map(f => f.properties.ppm2))
+    document.getElementById('dvf-status').style.display = 'none'
+    document.getElementById('dvf-rows').style.display   = 'block'
+    document.getElementById('c-dvf-median').textContent = `€${med.toLocaleString('fr-FR')}/m²`
+    document.getElementById('c-dvf-count').textContent  = `${features.length}`
+
+    // Trend: compare first → last year with ≥3 sales (uses whatever years are available)
+    const byYear = {}
+    for (const f of features) {
+      const yr = f.properties.date?.substring(0, 4)
+      if (yr) { if (!byYear[yr]) byYear[yr] = []; byYear[yr].push(f.properties.ppm2) }
+    }
+    const trendEl = document.getElementById('c-dvf-trend')
+    const validYears = ['2022','2023','2024','2025'].filter(yr => (byYear[yr]?.length ?? 0) >= 3)
+    if (validYears.length >= 2) {
+      const first = validYears[0], last = validYears[validYears.length - 1]
+      const pct = Math.round((arrMedian(byYear[last]) - arrMedian(byYear[first])) / arrMedian(byYear[first]) * 100)
+      const sign = pct >= 0 ? '+' : ''
+      const shortYr = yr => "'" + yr.slice(2)   // '2022' → "'22"
+      trendEl.textContent = `${pct >= 0 ? '↑' : '↓'} ${sign}${pct}% (${shortYr(first)}→${shortYr(last)})`
+      trendEl.style.color = pct > 3 ? '#f97316' : pct < -3 ? '#4ade80' : '#9ca3af'
+    } else {
+      trendEl.textContent = 'n/a'
+      trendEl.style.color = '#4b5563'
+    }
+
+    syncDvfBtn()
+  } catch (_) {
+    if (currentCommuneProps?.code === code)
+      document.getElementById('dvf-status').textContent = 'Could not load sales data.'
+  }
+}
+
+function syncDvfBtn() {
+  const btn = document.getElementById('dvf-explore-btn')
+  if (!btn) return
+  btn.textContent = dvfActive ? '← Exit sales view' : 'Explore on map →'
+  btn.classList.toggle('active', dvfActive)
+}
+
+function toggleDvfMode() {
+  dvfActive ? exitDvfMode() : enterDvfMode()
+}
+
+function enterDvfMode() {
+  if (!currentCommuneProps) return
+  const code     = currentCommuneProps.code
+  const features = dvfCache[code]
+  if (!features?.length) return
+
+  dvfActive = true
+  map.getSource('dvf-transactions').setData({ type:'FeatureCollection', features })
+  map.setLayoutProperty('dvf-circles', 'visibility', 'visible')
+  map.flyTo({ center:[currentCommuneProps._cx, currentCommuneProps._cy], zoom:13, duration:800 })
+  syncDvfBtn()
+}
+
+function exitDvfMode() {
+  if (!dvfActive) return
+  dvfActive = false
+  if (dvfPopup) { dvfPopup.remove(); dvfPopup = null }
+  map.getSource('dvf-transactions').setData({ type:'FeatureCollection', features:[] })
+  map.setLayoutProperty('dvf-circles', 'visibility', 'none')
+  // Zoom back to station view
+  const ax = AXES.find(a => a.id === selectedAxisId)
+  const st = ax?.stations[selectedStationIdx]
+  if (st) map.flyTo({ center:[st.lon, st.lat], zoom:8, duration:800 })
+  syncDvfBtn()
+}
+
+function showDvfPopup(feature) {
+  if (dvfPopup) { dvfPopup.remove(); dvfPopup = null }
+  const p   = feature.properties
+  const fmt = n => Number(n).toLocaleString('fr-FR')
+  dvfPopup  = new maplibregl.Popup({ className:'dvf-popup', closeButton:true, maxWidth:'220px' })
+    .setLngLat(feature.geometry.coordinates)
+    .setHTML(`
+      <div class="dvf-pop-price">€${fmt(p.price)}</div>
+      <div class="dvf-pop-ppm2">€${fmt(p.ppm2)}/m²</div>
+      <div class="dvf-pop-row"><span>Surface hab.</span><span>${p.surf} m²</span></div>
+      ${p.terrain ? `<div class="dvf-pop-row"><span>Terrain</span><span>${fmt(Math.round(p.terrain))} m²</span></div>` : ''}
+      ${p.pieces  ? `<div class="dvf-pop-row"><span>Pièces</span><span>${p.pieces}</span></div>` : ''}
+      <div class="dvf-pop-row"><span>Date</span><span>${p.date}</span></div>
+    `)
+    .addTo(map)
+}
+
+// ── OSRM road routing (single point-to-point, public demo API) ────────────────
+async function getRoadDriveMin(fromLon, fromLat, toLon, toLat) {
+  const url = `https://router.project-osrm.org/route/v1/driving/` +
+    `${fromLon},${fromLat};${toLon},${toLat}?overview=false`
+  const res = await fetch(url)
+  if (!res.ok) throw new Error(`OSRM ${res.status}`)
+  const j = await res.json()
+  if (j.code !== 'Ok' || !j.routes?.length) throw new Error('No route')
+  return Math.round(j.routes[0].duration / 60)
+}
+
+function fmtMin(min) {
+  const h = Math.floor(min/60), m = min%60
+  return m === 0 ? `${h}h` : `${h}h${String(m).padStart(2,'0')}`
+}
+
+function setStatus(type, text) {
+  const el = document.getElementById('communes-status')
+  el.className = `status ${type}`
+  el.textContent = text
+}
+
+// ── Géorisques risk data — flood zone + clay soil ─────────────────────────────
+async function fetchRiskData(code, cx, cy) {
+  const floodEl  = document.getElementById('risk-flood')
+  const argileEl = document.getElementById('risk-argile')
+  const terrEl   = document.getElementById('c-terrain')
+  document.getElementById('risk-section').style.display = 'block'
+  floodEl.textContent  = '…'; floodEl.style.color  = '#6b7280'
+  argileEl.textContent = '…'; argileEl.style.color = '#6b7280'
+  terrEl.textContent   = '…'; terrEl.style.color   = '#6b7280'
+
+  const savedCode = code
+
+  // ── Flood risk (AZI — Atlas des Zones Inondables) ────────────────────
+  try {
+    const res = await fetch(
+      `https://www.georisques.gouv.fr/api/v1/gaspar/azi?code_insee=${code}&page=1&page_size=1`
+    )
+    if (res.ok && currentCommuneProps?.code === savedCode) {
+      const j = await res.json()
+      const hasFlood = (j.total ?? j.data?.length ?? 0) > 0
+      floodEl.textContent = hasFlood ? 'Yes' : 'No'
+      floodEl.style.color = hasFlood ? '#f87171' : '#4ade80'
+    }
+  } catch (_) {
+    if (currentCommuneProps?.code === savedCode) {
+      floodEl.textContent = '—'; floodEl.style.color = '#6b7280'
+    }
+  }
+
+  // ── Clay soil susceptibility (retrait-gonflement argile) ──────────────
+  if (cx != null && cy != null) {
+    try {
+      const res = await fetch(
+        `https://www.georisques.gouv.fr/api/v1/argiles?lon=${cx.toFixed(5)}&lat=${cy.toFixed(5)}`
+      )
+      if (res.ok && currentCommuneProps?.code === savedCode) {
+        const j = await res.json()
+        // Response may be FeatureCollection or {data:[...]}
+        const item = j.features?.[0]?.properties ?? j.data?.[0] ?? j
+        const lib  = (item.lib_risque_argile ?? item.lib_risque ?? item.lib_argile ?? '').toLowerCase()
+        const code_argile = item.code_risque_argile ?? item.code_argile ?? item.code ?? -1
+        let label, color
+        if (lib.includes('nulle') || lib.includes('faible') || code_argile <= 1) {
+          label = 'Low'; color = '#4ade80'
+        } else if (lib.includes('moyenne') || code_argile === 2) {
+          label = 'Medium'; color = '#fb923c'
+        } else if (lib.includes('forte') || code_argile >= 3) {
+          label = 'High'; color = '#f87171'
+        } else {
+          label = '—'; color = '#6b7280'
+        }
+        argileEl.textContent = label
+        argileEl.style.color = color
+      }
+    } catch (_) {
+      if (currentCommuneProps?.code === savedCode) {
+        argileEl.textContent = '—'; argileEl.style.color = '#6b7280'
+      }
+    }
+  } else {
+    argileEl.textContent = '—'; argileEl.style.color = '#6b7280'
+  }
+}
+
+// ── Taxe foncière rate — DGFiP REI via data.economie.gouv.fr ─────────────────
+async function fetchTfbRate(code) {
+  const el = document.getElementById('econ-tfb')
+  if (!el) return
+  const savedCode = code
+  try {
+    const url = `https://data.economie.gouv.fr/api/explore/v2.1/catalog/datasets/` +
+      `fiscalite-locale-des-particuliers-geo/records` +
+      `?select=taux_global_tfb&where=insee_com%3D%22${code}%22%20AND%20exercice%3D2025&limit=1`
+    const res = await fetch(url)
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    if (currentCommuneProps?.code !== savedCode) return
+    const j = await res.json()
+    const rate = j.results?.[0]?.taux_global_tfb
+    if (rate == null) { el.textContent = 'n/a'; el.style.color = '#4b5563'; return }
+    el.textContent = `${rate.toFixed(1)}%`
+    el.style.color = rate < 25 ? '#4ade80' : rate < 45 ? '#fb923c' : '#f87171'
+  } catch (_) {
+    if (currentCommuneProps?.code === savedCode) {
+      el.textContent = '—'; el.style.color = '#4b5563'
+    }
+  }
+}
+
+// ── Sunshine hours — Open-Meteo ERA5 3-year average ──────────────────────────
+async function fetchSunshine(lat, lon) {
+  const el = document.getElementById('risk-sunshine')
+  if (!el) return
+  const savedCode = currentCommuneProps?.code
+  try {
+    const url = `https://archive-api.open-meteo.com/v1/era5` +
+      `?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}` +
+      `&start_date=2020-01-01&end_date=2022-12-31&daily=sunshine_duration&timezone=UTC`
+    const res = await fetch(url)
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    if (currentCommuneProps?.code !== savedCode) return
+    const j = await res.json()
+    const vals = j.daily?.sunshine_duration
+    if (!vals?.length) throw new Error('no data')
+    // 3 years of daily seconds → average annual hours
+    const totalSec = vals.reduce((s, v) => s + (v ?? 0), 0)
+    const annualH  = Math.round(totalSec / 3 / 3600)
+    el.textContent = `${annualH} h/yr`
+    el.style.color = annualH >= 2000 ? '#4ade80' : annualH >= 1700 ? '#fb923c' : '#f87171'
+  } catch (_) {
+    if (currentCommuneProps?.code === savedCode) {
+      el.textContent = '—'; el.style.color = '#6b7280'
+    }
+  }
+}
+
+// ── Info tooltip (position:fixed, escapes any overflow container) ─────────────
+;(() => {
+  const bubble = document.createElement('div')
+  bubble.id = 'tip-bubble'
+  document.body.appendChild(bubble)
+
+  document.addEventListener('mouseover', e => {
+    const tip = e.target.closest('.tip')
+    if (!tip) return
+    bubble.textContent = tip.dataset.tip
+    const r = tip.getBoundingClientRect()
+    bubble.style.left = (r.right + 10) + 'px'
+    bubble.style.top  = (r.top + r.height / 2) + 'px'
+    bubble.style.transform = 'translateY(-50%)'
+    bubble.style.opacity = '1'
+  })
+  document.addEventListener('mouseout', e => {
+    if (e.target.closest('.tip')) bubble.style.opacity = '0'
+  })
+})()
+
+// ── Hillshade toggle ──────────────────────────────────────────────────────────
+function toggleTerrain() {
+  if (!map?.getLayer('ign-hillshade')) return
+  terrainVisible = !terrainVisible
+  map.setLayoutProperty('ign-hillshade', 'visibility', terrainVisible ? 'visible' : 'none')
+  document.getElementById('terrain-toggle-btn').classList.toggle('active', terrainVisible)
+}
+
+// ── Terrain roughness — 3×3 OpenTopoData SRTM sample around commune centroid ─
+// Returns flat / rolling / hilly classification based on elevation range in ~10km box
+async function fetchTerrainRoughness(cx, cy) {
+  const el = document.getElementById('c-terrain')
+  if (!el) return
+  el.textContent = '…'
+  el.style.color = '#6b7280'
+
+  const savedCode = currentCommuneProps?.code
+  // 5×5 grid, ±1 km from centroid (~0.009° lat / 0.013° lon at 47°N)
+  const pts = []
+  for (let i = 0; i < 5; i++) {
+    for (let j = 0; j < 5; j++) {
+      const dlat = -0.009 + i * 0.0045
+      const dlon = -0.013 + j * 0.0065
+      pts.push(`${(cy + dlat).toFixed(6)},${(cx + dlon).toFixed(6)}`)
+    }
+  }
+
+  try {
+    // IGN RGE Alti — 1 m LiDAR resolution, France coverage, no API key
+    const lons = pts.map(p => p.split(',')[1]).join('|')
+    const lats = pts.map(p => p.split(',')[0]).join('|')
+    const url  = `https://data.geopf.fr/altimetrie/1.0/calcul/alti/rest/elevation.json` +
+                 `?lon=${lons}&lat=${lats}&resource=ign_rge_alti_wld&zonly=true`
+    const res = await fetch(url)
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const j = await res.json()
+    if (currentCommuneProps?.code !== savedCode) return   // stale — user moved on
+
+    const elevs = (j.elevations ?? []).filter(e => e != null && e > -1000)
+    if (!elevs.length) throw new Error('no elevations')
+
+    // Standard deviation — more robust than range (a single outlier won't dominate)
+    const mean = elevs.reduce((s, e) => s + e, 0) / elevs.length
+    const std  = Math.sqrt(elevs.reduce((s, e) => s + (e - mean) ** 2, 0) / elevs.length)
+    const sRnd = Math.round(std)
+
+    let label, color
+    if      (std < 15) { label = `Flat (σ ${sRnd} m)`;    color = '#4ade80' }
+    else if (std < 30) { label = `Rolling (σ ${sRnd} m)`;  color = '#84cc16' }
+    else if (std < 50) { label = `Hilly (σ ${sRnd} m)`;    color = '#f97316' }
+    else               { label = `Rugged (σ ${sRnd} m)`;   color = '#dc2626' }
+
+    el.textContent = label
+    el.style.color = color
+  } catch (err) {
+    console.error('[terrain IGN]', err.message)
+    if (currentCommuneProps?.code === savedCode) {
+      el.textContent = `— (${err.message})`
+      el.style.color = '#6b7280'
+    }
+  }
+}
+</script>
+
+</body>
+</html>
